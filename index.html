@@ -12,6 +12,18 @@
     #auth-section { max-width: 400px; margin: 4rem auto; text-align: center; }
     .header-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; }
     .role-badge { background: #e2e8f0; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; margin-left: 10px; }
+
+/* Sidebar section navigation */
+#dashboard-section { display:grid; grid-template-columns:220px minmax(0,1fr); gap:28px; align-items:start; }
+.ims-sidebar { position:sticky; top:20px; padding:20px 14px; border:1px solid var(--border-color); border-radius:16px; background:var(--card-bg); }
+.ims-sidebar h2 { font-size:14px; margin:0 10px 20px; }
+.ims-sidebar nav { display:grid; gap:8px; }
+.ims-sidebar button { text-align:left; background:transparent; color:var(--text-main); }
+.ims-sidebar button[aria-current=page] { background:var(--primary-color); color:var(--card-bg); }
+.ims-content { min-width:0; } .ims-page[hidden],#ims-access-link[hidden] { display:none!important; }
+#forms-container { display:block; } #forms-container .card { height:auto; margin-bottom:24px; }
+#ims-menu-toggle { display:none; } .ims-sidebar button:focus-visible { outline:3px solid var(--primary-color); outline-offset:2px; }
+@media(max-width:760px) { #dashboard-section { grid-template-columns:minmax(0,1fr); gap:20px; } .ims-sidebar { position:static; } #ims-menu-toggle { display:block; width:100%; } .ims-sidebar nav { display:none; margin-top:12px; } .ims-sidebar nav.is-open { display:grid; } .ims-sidebar h2 { margin-bottom:12px; } }
   </style>
 </head>
 <body>
@@ -133,6 +145,46 @@
     </div>
   </div>
 
+<script>
+// Layout only: authentication and RPCs continue to use the existing Portal client.
+const imsDashboard = document.getElementById('dashboard-section');
+const imsHeader = imsDashboard.querySelector('.header-bar');
+const imsContent = document.createElement('main'); imsContent.className = 'ims-content';
+const imsSidebar = document.createElement('aside'); imsSidebar.className = 'ims-sidebar';
+imsSidebar.setAttribute('aria-label','Workspace navigation');
+imsSidebar.innerHTML = `<h2>Item Movement</h2><button type="button" id="ims-menu-toggle" aria-expanded="false" aria-controls="ims-nav">Menu ☰</button><nav id="ims-nav" aria-label="Sections"><button type="button" data-ims-page="dashboard">Dashboard</button><button type="button" data-ims-page="inventory">Inventory</button><button type="button" data-ims-page="movements">Movements</button><button type="button" id="ims-access-link" data-ims-page="access" hidden>Access Management</button></nav>`;
+imsDashboard.prepend(imsSidebar); imsDashboard.append(imsContent); imsContent.append(imsHeader);
+const imsTitle = document.createElement('h2'); imsTitle.id='ims-page-title'; imsTitle.tabIndex=-1; imsContent.append(imsTitle);
+const imsSections = {};
+for (const name of ['dashboard','inventory','movements','access']) {
+ const section=document.createElement('section'); section.className='ims-page';section.id='ims-page-'+name; section.setAttribute('aria-labelledby','ims-page-title'); imsContent.append(section);imsSections[name]=section;
+}
+imsSections.dashboard.append(document.getElementById('overview'));
+const imsItemForm=document.getElementById('forms-container');
+const imsMovementCard=document.getElementById('movement-form').closest('.card');
+const imsMovementContainer=document.createElement('div');imsMovementContainer.id='ims-movement-form-container';imsMovementContainer.className='hidden';imsMovementContainer.append(imsMovementCard);
+imsSections.inventory.append(imsItemForm,document.getElementById('stock'));
+imsSections.movements.append(imsMovementContainer,document.getElementById('movements'));
+imsSections.access.append(document.getElementById('admin-panel'));
+const imsLabels={dashboard:['Dashboard','Painel','總覽'],inventory:['Inventory','Inventário','庫存'],movements:['Movements','Movimentos','異動紀錄'],access:['Access Management','Gestão de acessos','存取管理']};
+let imsCurrentPage='dashboard';
+function imsTranslateNavigation() {
+ const lang=document.getElementById('language').value; const index=lang==='pt'?1:lang==='zh-Hant'?2:0;
+ document.querySelectorAll('[data-ims-page]').forEach(b=>b.textContent=imsLabels[b.dataset.imsPage][index]);
+ imsTitle.textContent=imsLabels[imsCurrentPage][index];
+}
+function imsShowPage(name, focus=true) {
+ if(!imsSections[name] || (name==='access' && document.getElementById('ims-access-link').hidden))name='dashboard';
+ imsCurrentPage=name;
+ for(const [key,section] of Object.entries(imsSections))section.hidden=key!==name;
+ document.querySelectorAll('[data-ims-page]').forEach(b=>{if(b.dataset.imsPage===name)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+ imsTranslateNavigation();document.getElementById('ims-nav').classList.remove('is-open');document.getElementById('ims-menu-toggle').setAttribute('aria-expanded','false');if(focus)imsTitle.focus();
+}
+document.querySelectorAll('[data-ims-page]').forEach(b=>b.addEventListener('click',()=>imsShowPage(b.dataset.imsPage)));
+document.getElementById('ims-menu-toggle').addEventListener('click',()=>{const open=document.getElementById('ims-nav').classList.toggle('is-open');document.getElementById('ims-menu-toggle').setAttribute('aria-expanded',String(open));});
+document.getElementById('language').addEventListener('change',imsTranslateNavigation);
+imsShowPage('dashboard',false);
+</script>
   <script>
     const SUPABASE_URL = "https://nxrgqzeoylialaiplfxp.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_07gbRce8AzguRzBqR4s11A_0P4spj3d"; 
@@ -155,7 +207,10 @@
           return;
         }
 
-        userLevel = myRole.level_number;
+        userLevel = Number(myRole.level_number);
+        document.getElementById('ims-access-link').hidden = userLevel < 4;
+        document.getElementById('ims-movement-form-container').classList.toggle('hidden', userLevel < 2);
+        imsShowPage('dashboard', false);
         document.getElementById('user-role-display').textContent = myRole.role_name + " (L" + userLevel + ")";
         
         // Hide/Show UI based on level
@@ -177,6 +232,8 @@
 
         refreshAll(); 
       } else {
+        document.getElementById('ims-access-link').hidden = true;
+        imsShowPage('dashboard', false);
         document.getElementById('auth-section').classList.remove('hidden');
         document.getElementById('dashboard-section').classList.add('hidden');
         document.getElementById('auth-message').textContent = "";
@@ -292,5 +349,6 @@
     };
   </script>
 <script src="presentation.js?v=20261111-design"></script>
+<script>imsTranslateNavigation();</script>
 </body>
 </html>
