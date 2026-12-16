@@ -2,6 +2,7 @@
 (() => {
  const $=id=>document.getElementById(id),client=window.TCMSOriginalClient;
  const state={epoch:0,context:null,warehouses:[],departments:[],reports:[],selected:null,province:null,stock:[],requests:[],movements:[],catalog:[],users:[],legacy:[],members:[],legacyRequests:[],page:'home',busy:false,requestId:null,memberId:null};
+ let photoTarget=null;
  const statuses={submitted:'Awaiting department approval',department_approved:'Awaiting logistics approval',logistics_approved:'Approved · awaiting warehouse issue',issued:'Issued',rejected:'Rejected',cancelled:'Cancelled'};
  const roleNames={ADMIN:'Administrator / Owner',TOP_MANAGEMENT:'Top Management',COORDINATOR:'Coordinator',OPERATOR:'Operator / Coordinator',DEPARTMENT_MANAGER:'Department Manager',MANAGER:'Manager / Department Manager',LOGISTICS_MANAGER:'Logistics Manager',WAREHOUSE_STAFF:'Warehouse Staff',VIEWER:'Viewer'};
  const perm=key=>state.context?.permissions?.[key]===true;
@@ -65,7 +66,7 @@
   Object.assign(state,{stock,requests,movements,catalog});
  }
  async function refreshData(){
-  const context=await api('context');if(context.warehouse_version!==3)throw Error('Apply the warehouse database and Portal updates before opening this version.');
+  const context=await api('context');if(context.warehouse_version!==3||context.photo_version!==1)throw Error('Apply the product photo SQL and Edge Function update before opening this version.');
   if(!context.allowed)throw Error('Your Item Movement access is not approved.');state.context=context;
   const [warehouses,departments,reports]=await Promise.all([api('warehouses'),api('departments'),api('reports')]);Object.assign(state,{warehouses,departments,reports});
   if(!warehouses.some(x=>x.id===state.selected))state.selected=null;
@@ -79,7 +80,12 @@
   try{await api(op,args);if(epoch!==state.epoch)return;if(after)after();await refreshData();message(success);}catch(e){if(epoch===state.epoch)message(e.message,true);}finally{if(epoch===state.epoch){setBusy(false);applyPermissions();}}
  }
  function renderStock(){
-  const body=$('stock-body');body.replaceChildren();for(const s of state.stock)tableRow(body,[s.name,s.unit,s.current_stock,s.reserved,s.available]);if(!state.stock.length)emptyTable(body,5,'No items are registered in this warehouse yet.');
+  const body=$('stock-body');body.replaceChildren();for(const s of state.stock){
+   const photo=node('div');
+   if(s.photo_url){const img=node('img');img.src=s.photo_url;img.alt=s.name;img.className='item-photo';img.loading='lazy';img.referrerPolicy='no-referrer';img.addEventListener('error',()=>{photo.replaceChildren(node('span','Photo unavailable · refresh'));});const open=button('View photo',()=>{$('large-photo').src=s.photo_url;$('large-photo').alt=s.name;$('photo-dialog').showModal();});open.prepend(img);photo.append(open);}else photo.append(node('span','No photo'));
+   const action=perm('manage_catalog')?button(s.photo_url?'Replace photo':'Add photo',()=>{photoTarget=s;$('replace-photo').hidden=false;$('photo-item-label').textContent=s.name;$('replace-photo').scrollIntoView({block:'center'});}):'—';
+   tableRow(body,[photo,s.name,s.unit,s.current_stock,s.reserved,s.available,action]);
+  }if(!state.stock.length)emptyTable(body,7,'No items are registered in this warehouse yet.');
   for(const id of ['receive-item'])options($(id),state.stock,x=>`${x.name} (${x.unit})`);
   options($('catalog-item'),state.catalog,x=>`${x.name} (${x.unit})`);
   options($('request-department'),state.departments,x=>x.name);
@@ -137,11 +143,32 @@
   form.addEventListener('reset',()=>{operationId=null;});
   form.addEventListener('input',()=>{operationId=null;});form.addEventListener('change',()=>{operationId=null;});
   form.addEventListener('submit',async e=>{e.preventDefault();if(state.busy||!allowed())return;if(!form.reportValidity())return;
-   try{operationId ||= crypto.randomUUID();const args=payload(operationId);await mutate(op,args,success,()=>{form.reset();operationId=null;if(id==='submit-request')resetRequest();});}catch(error){message(error.message,true);}
+   try{const epoch=state.epoch,warehouse=state.selected;operationId ||= crypto.randomUUID();const args=await payload(operationId);if(epoch!==state.epoch||warehouse!==state.selected)return;await mutate(op,args,success,()=>{form.reset();operationId=null;if(id==='submit-request')resetRequest();});}catch(error){message(error.message,true);}
   });
  }
+ async function encodePhoto(file){
+  if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('Choose a JPEG, PNG or WebP product photo.');
+  if(file.size>10*1024*1024)throw Error('Choose a photo smaller than 10 MB.');
+  const img=await createImageBitmap(file);
+  try{
+   if(img.width*img.height>40000000)throw Error('Photo is too large. Choose a smaller image.');
+   const canvas=document.createElement('canvas'),scale=Math.min(1,1000/Math.max(img.width,img.height));canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
+   const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+   for(const quality of [0.8,0.6,0.4,0.25]){const url=canvas.toDataURL('image/jpeg',quality),base64=url.split(',')[1];if(base64&&base64.length<=174760)return base64;}
+   throw Error('Photo is too detailed. Choose a smaller image.');
+  }finally{img.close();}
+ }
+ $('new-photo').addEventListener('change',async()=>{
+  const epoch=state.epoch;$('new-photo-preview').hidden=true;
+  try{const data=await encodePhoto($('new-photo').files?.[0]);if(epoch!==state.epoch)return;$('new-photo-preview').src='data:image/jpeg;base64,'+data;$('new-photo-preview').hidden=false;}catch(e){message(e.message,true);}
+ });
+ $('create-item').addEventListener('reset',()=>{$('new-photo-preview').hidden=true;$('new-photo-preview').removeAttribute('src');});
+ $('replace-photo').addEventListener('reset',()=>{photoTarget=null;$('replace-photo').hidden=true;});
+ $('cancel-photo').addEventListener('click',()=>{photoTarget=null;$('replace-photo').reset();$('replace-photo').hidden=true;});
+ $('close-photo').addEventListener('click',()=>{$('photo-dialog').close();$('large-photo').removeAttribute('src');});
  const scoped=()=>{if(!state.selected)throw Error('Select a warehouse first.');return{warehouse_id:state.selected};};
- bindForm('create-item','create_item',operation_id=>({...scoped(),operation_id,name:$('new-name').value.trim(),unit:$('new-unit').value.trim(),reason:$('new-reason').value.trim()}),()=>perm('manage_catalog'),'Item registered with zero stock.');
+ bindForm('create-item','create_item',async operation_id=>({...scoped(),operation_id,photo:await encodePhoto($('new-photo').files?.[0]),name:$('new-name').value.trim(),unit:$('new-unit').value.trim(),reason:$('new-reason').value.trim()}),()=>perm('manage_catalog'),'Item registered with zero stock.');
+ bindForm('replace-photo','set_item_photo',async operation_id=>{if(!photoTarget)throw Error('Choose an item.');return{...scoped(),operation_id,item_id:photoTarget.id,photo_version:photoTarget.photo_version,photo:await encodePhoto($('replacement-photo').files?.[0]),reason:$('photo-reason').value.trim()};},()=>perm('manage_catalog'),'Product photo updated.');
  bindForm('attach-item','attach_item',operation_id=>({...scoped(),operation_id,item_id:Number($('catalog-item').value),reason:$('attach-reason').value.trim()}),()=>perm('manage_catalog'),'Catalog item registered in this warehouse.');
  bindForm('receive-stock','receive_stock',operation_id=>({...scoped(),operation_id,item_id:Number($('receive-item').value),quantity:Number($('receive-quantity').value),reason:$('receive-reason').value.trim()}),()=>perm('receive'),'Receipt recorded.');
  bindForm('submit-request','submit_request',request_id=>{const lines=Array.from($('request-lines').children).map(r=>({item_id:Number(r.querySelector('select').value),quantity:Number(r.querySelector('input').value)}));if(!lines.length)throw Error('Add at least one requested item.');if(new Set(lines.map(x=>x.item_id)).size!==lines.length)throw Error('Use one line per item.');return{...scoped(),request_id,department_id:$('request-department').value,reason:$('request-reason').value.trim(),lines};},()=>perm('request'),'Request sent to Department Manager. Stock is unchanged.');
@@ -162,7 +189,7 @@
  $('back-portal').addEventListener('click',()=>{if(!state.busy)client?.auth.signOut();});
  try{document.documentElement.dataset.theme=localStorage.getItem('tcms-theme')==='dark'?'dark':'light';}catch{}
  $('theme').addEventListener('click',()=>{const theme=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=theme;try{localStorage.setItem('tcms-theme',theme);}catch{}});
- function clear(){state.epoch++;state.context=null;state.selected=null;state.province=null;state.stock=[];state.requests=[];state.movements=[];state.warehouses=[];state.users=[];state.members=[];state.legacy=[];state.legacyRequests=[];state.catalog=[];state.departments=[];state.reports=[];state.page='home';state.busy=false;document.querySelectorAll('form').forEach(f=>f.reset());for(const id of ['stock-body','requests-body','movements-body','reports-body','users-body','legacy-body','member-body','history-body','province-cards','warehouse-cards'])$(id).replaceChildren();$('legacy-requests').textContent='';$('history-card').hidden=true;$('shell').hidden=true;$('entry').hidden=false;message('');resetRequest();}
+ function clear(){state.epoch++;photoTarget=null;$('replace-photo').hidden=true;$('photo-dialog').close();$('large-photo').removeAttribute('src');state.context=null;state.selected=null;state.province=null;state.stock=[];state.requests=[];state.movements=[];state.warehouses=[];state.users=[];state.members=[];state.legacy=[];state.legacyRequests=[];state.catalog=[];state.departments=[];state.reports=[];state.page='home';state.busy=false;document.querySelectorAll('form').forEach(f=>f.reset());for(const id of ['stock-body','requests-body','movements-body','reports-body','users-body','legacy-body','member-body','history-body','province-cards','warehouse-cards'])$(id).replaceChildren();$('legacy-requests').textContent='';$('history-card').hidden=true;$('shell').hidden=true;$('entry').hidden=false;message('');resetRequest();}
  resetRequest();
  if(!client){$('auth-message').textContent='Open this module from the TCMS Portal to use your existing login.';return;}
  client.auth.onAuthStateChange(async(event,session)=>{
