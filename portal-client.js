@@ -9,6 +9,7 @@
   const id=crypto.randomUUID();const timer=setTimeout(()=>{waiting.delete(id);reject(Error('Portal connection unavailable. Reopen the module from TCMS.'));},30000);
   waiting.set(id,{resolve,reject,timer});parent.postMessage({channel,id,method,params},origin);
  });
+ function closeModule(){stopped=true;for(const call of waiting.values()){clearTimeout(call.timer);call.reject(Error('Module closed.'));}waiting.clear();signedOut();}
  function signedOut(){session=null;for(const fn of listeners)Promise.resolve(fn('SIGNED_OUT',null)).catch(console.error);}
  window.addEventListener('message',e=>{
   if(e.origin!==origin||e.source!==parent||e.data?.channel!==channel)return;
@@ -19,7 +20,8 @@
   rpc:async(name,params={})=>{try{return {data:await request('rpc',{name,args:params}),error:null};}catch(error){return {data:null,error};}},
   auth:{
    onAuthStateChange(fn){listeners.add(fn);request('session').then(data=>{if(stopped)return;session=data;return fn('SIGNED_IN',session);}).catch(error=>{const m=document.getElementById('auth-message');if(m)m.textContent=error.message;});return {data:{subscription:{unsubscribe:()=>listeners.delete(fn)}}};},
-   async signOut(){stopped=true;signedOut();window.top.location.replace('https://fernandocossa-bot.github.io/tcms-portal/logistics.html');return {error:null};},
+   closeModule,
+   async signOut(){if(window.TCMSNavigation)return window.TCMSNavigation.signOut();return {error:Error('Use the Portal Sign out button to end your session.')};},
    async signInWithPassword(){return {error:Error('Sign in at the TCMS Portal, then open this module again.')};}
   }
  };

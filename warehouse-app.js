@@ -3,6 +3,9 @@
  const $=id=>document.getElementById(id),client=window.TCMSOriginalClient;
  const state={epoch:0,context:null,warehouses:[],departments:[],reports:[],selected:null,province:null,stock:[],requests:[],movements:[],catalog:[],users:[],legacy:[],members:[],legacyRequests:[],page:'home',busy:false,requestId:null,memberId:null};
  let photoTarget=null;
+ const navStack=[];
+ const snapshot=()=>({page:state.page,province:state.province,selected:state.selected});
+ function rememberView(){const view=snapshot();if(JSON.stringify(navStack.at(-1))!==JSON.stringify(view))navStack.push(view);if(navStack.length>50)navStack.shift();}
  const statuses={submitted:'Awaiting Charity Director(a) approval',department_approved:'Awaiting Warehouse Manager approval',logistics_approved:'Approved · awaiting warehouse issue',issued:'Issued',rejected:'Rejected',cancelled:'Cancelled'};
  const roleNames={ADMIN:'Administrator / Owner',TOP_MANAGEMENT:'Top Management',COORDINATOR:'Coordinator',OPERATOR:'Operator / Coordinator',DEPARTMENT_MANAGER:'Charity Director(a)',MANAGER:'Charity Director(a)',LOGISTICS_MANAGER:'Warehouse Manager',WAREHOUSE_STAFF:'Warehouse Staff',VIEWER:'Viewer'};
  const perm=key=>state.context?.permissions?.[key]===true;
@@ -39,6 +42,7 @@
  function showPage(page,focus=true){
   if(['inventory','requests','movements'].includes(page)&&!state.selected)page='home';
   if(page==='admin'&&!perm('admin'))page='home';if(page==='members'&&!isManager())page='home';
+  if(focus&&page!==state.page)rememberView();
   state.page=page;document.querySelectorAll('.page').forEach(s=>s.hidden=s.id!=='page-'+page);
   document.querySelectorAll('[data-page]').forEach(b=>{if(b.dataset.page===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
   const titles={home:'Warehouses',inventory:'Inventory',requests:'Item requests',movements:'Stock movements',reports:'Reports',members:'Member requests',admin:'Administration'};
@@ -48,7 +52,7 @@
   $('province-cards').replaceChildren();$('warehouse-cards').replaceChildren();$('all-provinces').hidden=!state.province;
   for(const province of ['Maputo','Sofala','Nampula']){
    const list=state.warehouses.filter(x=>x.province===province);if(!list.length)continue;
-   if(!state.province){const card=node('article',undefined,'card');card.append(node('h2',province),node('p',`${list.length} warehouse${list.length===1?'':'s'} available`),button('Choose province →',()=>{state.province=province;renderHome();}));$('province-cards').append(card);}
+   if(!state.province){const card=node('article',undefined,'card');card.append(node('h2',province),node('p',`${list.length} warehouse${list.length===1?'':'s'} available`),button('Choose province →',()=>{rememberView();state.province=province;renderHome();}));$('province-cards').append(card);}
    else if(state.province===province)for(const w of list){const card=node('article',undefined,'card');card.append(node('p',province,'eyebrow'),node('h2',w.name),button('Open warehouse →',()=>selectWarehouse(w.id)));$('warehouse-cards').append(card);}
   }
   $('scope-message').textContent=state.warehouses.length?'Inventory is kept separately for each warehouse.':'No warehouse is assigned to your account. Ask the system administrator to assign access.';
@@ -56,8 +60,8 @@
  async function selectWarehouse(id){
   if(state.busy)return;
   if($('submit-request').dataset.dirty==='true'&&!window.confirm('Discard the current request draft and change warehouse?'))return;
-  state.selected=id;resetRequest();$('history-card').hidden=true;setBusy(true);
-  try{await loadWarehouse();render();showPage('inventory');message('Opened '+selectedName());}catch(e){message(e.message,true);}finally{setBusy(false);applyPermissions();}
+  rememberView();state.selected=id;resetRequest();$('history-card').hidden=true;setBusy(true);
+  try{await loadWarehouse();render();showPage('inventory',false);$('page-heading').focus();message('Opened '+selectedName());}catch(e){message(e.message,true);}finally{setBusy(false);applyPermissions();}
  }
  async function loadWarehouse(){
   if(!state.selected){state.stock=[];state.requests=[];state.movements=[];state.catalog=[];return;}
@@ -182,14 +186,26 @@
  $('export-stock').addEventListener('click',()=>exportCsv('warehouse-stock.csv',['Warehouse','Item','Unit','On hand','Reserved','Available'],state.stock.map(x=>[selectedName(),x.name,x.unit,x.current_stock,x.reserved,x.available])));
  $('export-report').addEventListener('click',()=>exportCsv('warehouse-report.csv',['Province','Warehouse','Registered items','Open requests','Issued requests'],state.reports.map(x=>[x.province,x.name,x.item_count,x.open_requests,x.issued_requests])));
  $('add-line').addEventListener('click',()=>{addLine();$('submit-request').dataset.dirty='true';});$('submit-request').addEventListener('input',()=>{$('submit-request').dataset.dirty='true';});
- $('all-provinces').addEventListener('click',()=>{state.province=null;renderHome();});
+ $('all-provinces').addEventListener('click',()=>{rememberView();state.province=null;renderHome();});
  document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>{if(!state.busy)showPage(b.dataset.page);}));
  $('mobile-menu').addEventListener('click',()=>{const open=$('navigation').classList.toggle('open');$('mobile-menu').setAttribute('aria-expanded',String(open));});
  $('refresh').addEventListener('click',async()=>{if(state.busy)return;setBusy(true);try{await refreshData();message('Access and warehouse data refreshed.');}catch(e){message(e.message,true);}finally{setBusy(false);applyPermissions();}});
- $('back-portal').addEventListener('click',()=>{if(!state.busy)client?.auth.signOut();});
+ $('back-portal').addEventListener('click',()=>{if(!state.busy)window.TCMSNavigation?.returnToPortal();});
  try{document.documentElement.dataset.theme=localStorage.getItem('tcms-theme')==='dark'?'dark':'light';}catch{}
  $('theme').addEventListener('click',()=>{const theme=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=theme;try{localStorage.setItem('tcms-theme',theme);}catch{}});
- function clear(){state.epoch++;photoTarget=null;$('replace-photo').hidden=true;$('photo-dialog').close();$('large-photo').removeAttribute('src');state.context=null;state.selected=null;state.province=null;state.stock=[];state.requests=[];state.movements=[];state.warehouses=[];state.users=[];state.members=[];state.legacy=[];state.legacyRequests=[];state.catalog=[];state.departments=[];state.reports=[];state.page='home';state.busy=false;document.querySelectorAll('form').forEach(f=>f.reset());for(const id of ['stock-body','requests-body','movements-body','reports-body','users-body','legacy-body','member-body','history-body','province-cards','warehouse-cards'])$(id).replaceChildren();$('legacy-requests').textContent='';$('history-card').hidden=true;$('shell').hidden=true;$('entry').hidden=false;message('');resetRequest();}
+ window.TCMSModuleNavigation={
+  isBusy:()=>state.busy,
+  home(){if(state.busy)return;rememberView();state.province=null;renderHome();showPage('home',false);$('page-heading').focus();},
+  async previous(){
+   if(state.busy)return;const view=navStack.pop();if(!view){state.province=null;renderHome();showPage('home',false);return;}
+   if(view.selected!==state.selected&&$('submit-request').dataset.dirty==='true'&&!window.confirm('Discard the request draft and return to the previous warehouse?')){navStack.push(view);return;}
+   const before=snapshot(),epoch=state.epoch;setBusy(true);
+   try{const changed=view.selected!==state.selected;state.selected=view.selected;state.province=view.province;if(changed){resetRequest();await loadWarehouse();}if(epoch!==state.epoch)return;render();showPage(view.page,false);$('page-heading').focus();}
+   catch(e){if(epoch===state.epoch){state.selected=before.selected;state.province=before.province;navStack.push(view);message(e.message,true);}}
+   finally{if(epoch===state.epoch){setBusy(false);applyPermissions();}}
+  }
+ };
+ function clear(){navStack.length=0;state.epoch++;photoTarget=null;$('replace-photo').hidden=true;$('photo-dialog').close();$('large-photo').removeAttribute('src');state.context=null;state.selected=null;state.province=null;state.stock=[];state.requests=[];state.movements=[];state.warehouses=[];state.users=[];state.members=[];state.legacy=[];state.legacyRequests=[];state.catalog=[];state.departments=[];state.reports=[];state.page='home';state.busy=false;document.querySelectorAll('form').forEach(f=>f.reset());for(const id of ['stock-body','requests-body','movements-body','reports-body','users-body','legacy-body','member-body','history-body','province-cards','warehouse-cards'])$(id).replaceChildren();$('legacy-requests').textContent='';$('history-card').hidden=true;$('shell').hidden=true;$('entry').hidden=false;message('');resetRequest();}
  resetRequest();
  if(!client){$('auth-message').textContent='Open this module from the TCMS Portal to use your existing login.';return;}
  client.auth.onAuthStateChange(async(event,session)=>{
