@@ -3,8 +3,8 @@
  const $=id=>document.getElementById(id),client=window.TCMSOriginalClient;
  const state={epoch:0,context:null,warehouses:[],departments:[],reports:[],selected:null,province:null,stock:[],requests:[],movements:[],catalog:[],users:[],legacy:[],members:[],legacyRequests:[],page:'home',busy:false,requestId:null,memberId:null};
  let photoTarget=null;
- const statuses={submitted:'Awaiting department approval',department_approved:'Awaiting logistics approval',logistics_approved:'Approved · awaiting warehouse issue',issued:'Issued',rejected:'Rejected',cancelled:'Cancelled'};
- const roleNames={ADMIN:'Administrator / Owner',TOP_MANAGEMENT:'Top Management',COORDINATOR:'Coordinator',OPERATOR:'Operator / Coordinator',DEPARTMENT_MANAGER:'Department Manager',MANAGER:'Manager / Department Manager',LOGISTICS_MANAGER:'Logistics Manager',WAREHOUSE_STAFF:'Warehouse Staff',VIEWER:'Viewer'};
+ const statuses={submitted:'Awaiting Charity Director(a) approval',department_approved:'Awaiting Warehouse Manager approval',logistics_approved:'Approved · awaiting warehouse issue',issued:'Issued',rejected:'Rejected',cancelled:'Cancelled'};
+ const roleNames={ADMIN:'Administrator / Owner',TOP_MANAGEMENT:'Top Management',COORDINATOR:'Coordinator',OPERATOR:'Operator / Coordinator',DEPARTMENT_MANAGER:'Charity Director(a)',MANAGER:'Charity Director(a)',LOGISTICS_MANAGER:'Warehouse Manager',WAREHOUSE_STAFF:'Warehouse Staff',VIEWER:'Viewer'};
  const perm=key=>state.context?.permissions?.[key]===true;
  const isManager=()=>perm('admin')||perm('department_approve')||perm('logistics_approve');
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text??'');if(cls)n.className=cls;return n;};
@@ -66,7 +66,7 @@
   Object.assign(state,{stock,requests,movements,catalog});
  }
  async function refreshData(){
-  const context=await api('context');if(context.warehouse_version!==3||context.photo_version!==1)throw Error('Apply the product photo SQL and Edge Function update before opening this version.');
+  const context=await api('context');if(context.warehouse_version!==3||context.photo_version!==1||context.charity_version!==1)throw Error('Apply the Charity Director database update before opening this version.');
   if(!context.allowed)throw Error('Your Item Movement access is not approved.');state.context=context;
   const [warehouses,departments,reports]=await Promise.all([api('warehouses'),api('departments'),api('reports')]);Object.assign(state,{warehouses,departments,reports});
   if(!warehouses.some(x=>x.id===state.selected))state.selected=null;
@@ -97,8 +97,8 @@
    const lines=node('div');for(const l of r.lines||[])lines.append(node('div',`${l.name}: ${l.quantity} ${l.unit}`));
    const who=node('div',r.requester_name||'Member');who.append(node('small',r.reason));const actions=node('div');
    actions.append(button('History',()=>loadHistory(r)));
-   if(r.status==='submitted'&&perm('department_approve')&&(perm('admin')||r.requester!==state.context.user_id)){actions.append(button('Approve department',()=>review(r,'department_approve')),button('Reject',()=>review(r,'department_reject')));}
-   if(r.status==='department_approved'&&perm('logistics_approve')&&(perm('admin')||(r.requester!==state.context.user_id&&r.department_approved_by!==state.context.user_id))){actions.append(button('Authorize logistics',()=>review(r,'logistics_approve')),button('Reject',()=>review(r,'logistics_reject')));}
+   if(r.status==='submitted'&&perm('department_approve')&&(perm('admin')||r.requester!==state.context.user_id)){actions.append(button('Approve — Charity Director(a)',()=>review(r,'department_approve')),button('Reject',()=>review(r,'department_reject')));}
+   if(r.status==='department_approved'&&perm('logistics_approve')&&(perm('admin')||(r.requester!==state.context.user_id&&r.department_approved_by!==state.context.user_id))){actions.append(button('Authorize — Warehouse Manager',()=>review(r,'logistics_approve')),button('Reject',()=>review(r,'logistics_reject')));}
    if(r.status==='logistics_approved'&&perm('issue'))actions.append(button('Confirm items issued',()=>review(r,'issue_request')));
    if(['submitted','department_approved','logistics_approved'].includes(r.status)&&(perm('admin')||(perm('request')&&r.requester===state.context.user_id)))actions.append(button('Cancel request',()=>review(r,'cancel_request'),'secondary'));
    tableRow(body,[title,lines,who,node('span',statuses[r.status]||r.status,'status'),actions]);
@@ -171,7 +171,7 @@
  bindForm('replace-photo','set_item_photo',async operation_id=>{if(!photoTarget)throw Error('Choose an item.');return{...scoped(),operation_id,item_id:photoTarget.id,photo_version:photoTarget.photo_version,photo:await encodePhoto($('replacement-photo').files?.[0]),reason:$('photo-reason').value.trim()};},()=>perm('manage_catalog'),'Product photo updated.');
  bindForm('attach-item','attach_item',operation_id=>({...scoped(),operation_id,item_id:Number($('catalog-item').value),reason:$('attach-reason').value.trim()}),()=>perm('manage_catalog'),'Catalog item registered in this warehouse.');
  bindForm('receive-stock','receive_stock',operation_id=>({...scoped(),operation_id,item_id:Number($('receive-item').value),quantity:Number($('receive-quantity').value),reason:$('receive-reason').value.trim()}),()=>perm('receive'),'Receipt recorded.');
- bindForm('submit-request','submit_request',request_id=>{const lines=Array.from($('request-lines').children).map(r=>({item_id:Number(r.querySelector('select').value),quantity:Number(r.querySelector('input').value)}));if(!lines.length)throw Error('Add at least one requested item.');if(new Set(lines.map(x=>x.item_id)).size!==lines.length)throw Error('Use one line per item.');return{...scoped(),request_id,department_id:$('request-department').value,reason:$('request-reason').value.trim(),lines};},()=>perm('request'),'Request sent to Department Manager. Stock is unchanged.');
+ bindForm('submit-request','submit_request',request_id=>{const lines=Array.from($('request-lines').children).map(r=>({item_id:Number(r.querySelector('select').value),quantity:Number(r.querySelector('input').value)}));if(!lines.length)throw Error('Add at least one requested item.');if(new Set(lines.map(x=>x.item_id)).size!==lines.length)throw Error('Use one line per item.');return{...scoped(),request_id,department_id:$('request-department').value,reason:$('request-reason').value.trim(),lines};},()=>perm('request'),'Request sent to Charity Director(a). Stock is unchanged.');
  bindForm('member-request','request_member',request_id=>({request_id,email:$('member-email').value.trim(),role:$('member-role').value,reason:$('member-reason').value.trim()}),isManager,'Membership request sent to administrator.');
  bindForm('assign-role','assign_role',()=>{const u=state.users.find(x=>x.portal_id===$('role-user').value);if(!u)throw Error('Choose an account.');return{portal_id:u.portal_id,version:u.version,role:$('role-code').value,status:$('role-status').value,reason:$('role-reason').value.trim()};},()=>perm('admin'),'Role decision saved.');
  bindForm('assign-scope','set_scope',()=>{if(!$('scope-warehouse').value&&!$('scope-department').value)throw Error('Choose at least one warehouse or department.');return{portal_id:$('scope-user').value,warehouse_id:$('scope-warehouse').value||null,department_id:$('scope-department').value||null,grant:$('scope-grant').value==='true',reason:$('scope-reason').value.trim()};},()=>perm('admin'),'Assignments updated.');
