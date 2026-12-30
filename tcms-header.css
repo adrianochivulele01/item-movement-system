@@ -1,0 +1,16 @@
+.tcms-bar{display:flex;flex-wrap:wrap;align-items:center;gap:14px 24px;padding:15px clamp(14px,4vw,64px);background:var(--card);border-bottom:1px solid var(--line)}
+.tcms-bar:not(:has(~ #shell:not([hidden]))){display:none}
+.tcms-home,.tcms-controls,.tcms-options{display:flex;align-items:center;gap:10px}
+.tcms-home{color:var(--text);text-decoration:none;font-size:14px;margin-right:auto}
+.tcms-home:hover{color:var(--blue)}
+.tcms-home strong{font-size:25px;letter-spacing:1px}
+.tcms-home::before{content:"";width:62px;aspect-ratio:1.85;background:url(https://fernandocossa-bot.github.io/tcms-portal/assets/tzu-blue.png) 49% 24% / 132% auto no-repeat}
+html[data-theme=dark] .tcms-home::before{background:url(https://fernandocossa-bot.github.io/tcms-portal/assets/tzu-green.png) 50% 45% / 102% auto no-repeat}
+.tcms-controls{flex-wrap:wrap}
+.tcms-options{padding:3px;gap:2px;background:var(--soft);border:1px solid var(--line);border-radius:12px}
+.tcms-options button{background:transparent;color:var(--blue);border:0;padding:0 9px;min-width:36px;height:36px;font-size:14px;border-radius:9px}
+.tcms-options button[aria-pressed=true]{background:#1963ad;color:white}
+.tcms-options button:hover{outline:1px solid var(--blue)}
+.tcms-home span,#tcms-account{border-left:1px solid var(--line);padding-left:16px}
+#tcms-account{font-size:14px;overflow-wrap:anywhere;max-width:32ch}
+@media(max-width:600px){.tcms-home span{font-size:12px;padding-left:9px}#tcms-account{max-width:100%;border:none;padding:0}.tcms-bar{gap:10px}}

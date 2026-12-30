@@ -191,8 +191,6 @@
  $('mobile-menu').addEventListener('click',()=>{const open=$('navigation').classList.toggle('open');$('mobile-menu').setAttribute('aria-expanded',String(open));});
  $('refresh').addEventListener('click',async()=>{if(state.busy)return;setBusy(true);try{await refreshData();message('Access and warehouse data refreshed.');}catch(e){message(e.message,true);}finally{setBusy(false);applyPermissions();}});
  $('back-portal').addEventListener('click',()=>{if(!state.busy)window.TCMSNavigation?.returnToPortal();});
- try{document.documentElement.dataset.theme=localStorage.getItem('tcms-theme')==='dark'?'dark':'light';}catch{}
- $('theme').addEventListener('click',()=>{const theme=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=theme;try{localStorage.setItem('tcms-theme',theme);}catch{}});
  window.TCMSModuleNavigation={
   isBusy:()=>state.busy,
   home(){if(state.busy)return;rememberView();state.province=null;renderHome();showPage('home',false);$('page-heading').focus();},
@@ -208,7 +206,7 @@
  function clear(){navStack.length=0;state.epoch++;photoTarget=null;$('replace-photo').hidden=true;$('photo-dialog').close();$('large-photo').removeAttribute('src');state.context=null;state.selected=null;state.province=null;state.stock=[];state.requests=[];state.movements=[];state.warehouses=[];state.users=[];state.members=[];state.legacy=[];state.legacyRequests=[];state.catalog=[];state.departments=[];state.reports=[];state.page='home';state.busy=false;document.querySelectorAll('form').forEach(f=>f.reset());for(const id of ['stock-body','requests-body','movements-body','reports-body','users-body','legacy-body','member-body','history-body','province-cards','warehouse-cards'])$(id).replaceChildren();$('legacy-requests').textContent='';$('history-card').hidden=true;$('shell').hidden=true;$('entry').hidden=false;message('');resetRequest();}
  resetRequest();
  if(!client){$('auth-message').textContent='Open this module from the TCMS Portal to use your existing login.';return;}
- client.auth.onAuthStateChange(async(event,session)=>{
+ client.auth.onAuthStateChange(async(event,session)=>{window.TCMSHeader.setUser(session?.user);
   clear();if(!session)return;const epoch=state.epoch;$('auth-message').textContent='Loading warehouse permissions…';
   try{await refreshData();if(epoch!==state.epoch)return;$('entry').hidden=true;$('shell').hidden=false;showPage('home',false);setBusy(false);applyPermissions();}
   catch(e){if(epoch===state.epoch){$('auth-message').textContent=e.message;$('shell').hidden=true;$('entry').hidden=false;}}
